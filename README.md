@@ -87,6 +87,19 @@ manual tags always survive re-tagging. Protocol adapters and the web
 dashboard arrive with Phases 3–5 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
+# Aero Base tracking
+
+`hrusha aero-sync` backfills finalized Aero sAERO ownership, Base allocation
+events, and fee and incentive payouts for stakes discovered through configured
+wallets. It prints the latest finalized Base positions as JSON. Run it again to
+resume or refresh. Amounts in the Aero output are raw on-chain integer units.
+Positions held by external vaults are outside the wallet ownership scan.
+
+The first run needs an archive Base RPC with log and historical state access.
+Set `HRUSHA_AERO_RPC_URL` to an endpoint that fits the backfill workload, or
+use the default public Base RPC. Set `--block-span` to the provider's
+`eth_getLogs` limit if it is below 2,000 blocks.
+
 # Deployment (Docker)
 One command per lifecycle step, built locally from the checkout — see
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full runbook (LAN
