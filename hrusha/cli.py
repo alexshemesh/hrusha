@@ -3,6 +3,7 @@
 Commands (Phases 1-2):
   sync            full sync: transfers, fees, tagging, snapshots -> SQLite
   sync --dry-run  read config, connect to Alchemy, print ETH balances only
+  aero-sync       backfill and refresh finalized Aero activity on Base
   balances        live token balances with USD values (not from the ledger)
   transfers       recent ledger transfers with tags
   query           read-only ledger query -> JSON (agent-queryable; filters + limit)
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import time
 import uuid
@@ -86,6 +88,8 @@ def run_command(args: argparse.Namespace, config: Config) -> int:
         return run_dry_run(config)
     if args.command == "sync":
         return run_sync(config)
+    if args.command == "aero-sync":
+        return run_aero_sync(config, args.block_span)
     if args.command == "balances":
         return run_balances(config)
     if args.command == "transfers":
@@ -145,6 +149,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="read config, connect to Alchemy, print ETH balances; write nothing",
+    )
+
+    aero = subparsers.add_parser("aero-sync", help="backfill finalized Aero activity on Base")
+    aero.add_argument(
+        "--block-span", type=int, default=2_000, help="maximum blocks per RPC log request"
     )
 
     balances = subparsers.add_parser("balances", help="live token balances with USD values")
@@ -272,6 +281,37 @@ def run_sync(config: Config) -> int:
         f"{summary.morpho_snapshots} morpho snapshots, "
         f"{summary.forty_acres_snapshots} 40acres snapshots"
     )
+    return EXIT_OK
+
+
+def run_aero_sync(config: Config, block_span: int) -> int:
+    from eth_abi.exceptions import DecodingError
+    from requests.exceptions import RequestException
+    from web3 import Web3
+    from web3.exceptions import Web3Exception
+
+    from hrusha.adapters.aero import AeroBase
+    from hrusha.ledger.sync_lock import sync_lock
+    from hrusha.service.aero_sync import sync_aero_base
+
+    if block_span < 1:
+        print("error: --block-span must be positive", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+
+    rpc_url = os.environ.get("HRUSHA_AERO_RPC_URL", "https://mainnet.base.org")
+    config.db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sync_lock(config.db_path, "aero-sync", uuid.uuid4().hex[:12]):
+        conn = open_ledger(config.db_path)
+        try:
+            aero = AeroBase(Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 30})))
+            result = sync_aero_base(conn, aero, config.addresses.values(), block_span)
+        except (DecodingError, RequestException, Web3Exception, ValueError) as exc:
+            # RPC exceptions can contain the endpoint and its API key.
+            raise ProviderError(f"Aero Base RPC request failed ({type(exc).__name__})") from None
+        finally:
+            conn.close()
+
+    print(json.dumps(result, indent=2))
     return EXIT_OK
 
 
