@@ -88,7 +88,7 @@ def test_migration_keeps_old_snapshots_separable(tmp_path):
     conn.close()
 
     migrated = open_ledger(db_path)
-    assert schema_version(migrated) == SCHEMA_VERSION == 6
+    assert schema_version(migrated) == SCHEMA_VERSION
     rows = reports.latest_snapshots(migrated)
     assert len(rows) == 1  # the newer group only
     assert rows[0].ts == 1_000_090

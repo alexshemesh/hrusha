@@ -169,6 +169,37 @@ SCHEMA_MIGRATIONS: tuple[str, ...] = (
     UPDATE snapshots SET sync_run_id = 'pre-v6-' || ts WHERE sync_run_id IS NULL;
     CREATE INDEX IF NOT EXISTS idx_snapshots_run ON snapshots (sync_run_id);
     """,
+    # v7 — event identities and checkpoints for the independent Aero Base importer.
+    """
+    CREATE TABLE aero_events (
+        chain_id INTEGER NOT NULL,
+        tx_hash TEXT NOT NULL,
+        log_index INTEGER NOT NULL,
+        block INTEGER NOT NULL,
+        emitter TEXT NOT NULL,
+        stake_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (chain_id, tx_hash, log_index)
+    );
+    CREATE INDEX idx_aero_events_stake ON aero_events (chain_id, stake_id, block, log_index);
+
+    CREATE TABLE aero_checkpoints (
+        chain_id INTEGER NOT NULL,
+        stream TEXT NOT NULL,
+        block INTEGER NOT NULL,
+        PRIMARY KEY (chain_id, stream)
+    );
+
+    CREATE TABLE aero_positions (
+        chain_id INTEGER NOT NULL,
+        escrow TEXT NOT NULL,
+        stake_id TEXT NOT NULL,
+        block INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (chain_id, escrow, stake_id)
+    );
+    """,
 )
 
 SCHEMA_VERSION = len(SCHEMA_MIGRATIONS)
@@ -209,9 +240,15 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
             f"({SCHEMA_VERSION}); upgrade hrusha instead of downgrading the database"
         )
     for version in range(current + 1, SCHEMA_VERSION + 1):
-        conn.executescript(SCHEMA_MIGRATIONS[version - 1])
-        conn.execute(f"PRAGMA user_version = {int(version)}")
-        conn.commit()
+        try:
+            conn.executescript(
+                "BEGIN;\n"
+                + SCHEMA_MIGRATIONS[version - 1]
+                + f"\nPRAGMA user_version = {version};\nCOMMIT;"
+            )
+        except sqlite3.Error:
+            conn.rollback()
+            raise
 
 
 def schema_version(conn: sqlite3.Connection) -> int:
